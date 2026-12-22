@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini-GPT 3D Architecture</title>
+<meta name="claude:search" content="Interactive 3D blueprint of a character-level mini-GPT Transformer. Orbit, zoom and click any tensor or layer to see its shape and parameter count. Similar to the bbycroft LLM visualizer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#070b13;--ink:#e3ecf7;--mut:#7f90a8;--card:rgba(10,17,28,.88);--line:#1c2b40;--acc:#4cc9f0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:'Space Grotesk',system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.m{font-family:'JetBrains Mono',ui-monospace,monospace}
+.hud{position:fixed;background:var(--card);border:1px solid var(--line);border-radius:3px;backdrop-filter:blur(8px)}
+#top{left:12px;top:calc(12px + env(safe-area-inset-top,0px));padding:12px 14px;max-width:300px}
+#top h1{font-size:17px;margin:0 0 2px;font-weight:700;letter-spacing:.2px}
+#top .m{font-size:11px;color:var(--mut);line-height:1.6}
+#top b{color:var(--acc);font-weight:600}
+#top .w{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);color:#f5a524}
+#leg{left:12px;bottom:calc(150px + env(safe-area-inset-bottom,0px));padding:8px 10px;font-size:11px;display:flex;flex-direction:column;gap:4px}
+#leg i{display:inline-block;width:10px;height:10px;margin-right:7px;border:1px solid;vertical-align:-1px}
+#nav{right:12px;top:calc(12px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;padding:4px;gap:2px}
+#nav button{background:none;color:var(--ink);border:0;border-left:2px solid transparent;padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer;text-align:left;display:flex;justify-content:space-between;gap:16px}
+#nav button span{color:var(--mut);font-size:11px;font-family:'JetBrains Mono',monospace}
+#nav button:hover,#nav button:focus-visible{border-left-color:var(--acc);background:rgba(76,201,240,.08);outline:none}
+#info{left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(440px,calc(100% - 24px));padding:12px 14px;box-sizing:border-box}
+#info h2{margin:0 0 6px;font-size:15px;font-weight:700}
+#info .sh{display:inline-block;font-size:12px;color:var(--acc);background:rgba(76,201,240,.1);border:1px solid rgba(76,201,240,.3);padding:2px 7px;margin-bottom:8px}
+#info p{margin:0;font-size:13px;line-height:1.55;color:#b9c7da}
+@media(max-width:640px){#leg{display:none}#nav button span{display:none}}
+#info .gp{font-size:11px;color:var(--mut);margin-bottom:6px}
+#info{max-height:45vh;overflow:auto}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top" class="hud"><h1>Mini-GPT / 3D architecture</h1>
+<div class="m">Char-level decoder-only Transformer<br><b>B</b>=16 &nbsp;<b>T</b>=32 &nbsp;<b>C</b>=64 &nbsp;<b>heads</b>=4 &nbsp;<b>layers</b>=4 &nbsp;<b>V</b>=65<br>Total: <b>209,729</b> parameters<br>Drag to orbit, scroll to zoom, click a layer.
+<div class="w">Left labels = groups, right labels = layers. This visualization represents the complete GPT architecture with four Transformer blocks and final Layer Normalization.</div></div></div>
+<div id="leg" class="hud m"><div><i style="color:#4cc9f0;background:#4cc9f033"></i>Embedding</div><div><i style="color:#7f90a8;background:#7f90a833"></i>LayerNorm</div><div><i style="color:#f5a524;background:#f5a52433"></i>Attention</div><div><i style="color:#a78bfa;background:#a78bfa33"></i>Feed-forward</div><div><i style="color:#ff6b81;background:#ff6b8133"></i>Output head</div><div><i style="color:#e3ecf7;background:#e3ecf733"></i>Residual / skip</div></div>
+<div id="nav" class="hud"></div>
+<div id="info" class="hud"><h2>Select a layer</h2><div class="gp m">Group: stage › sub-layer</div><div class="sh m">tensor shape</div><p>Each translucent slab is a tensor. Width is proportional to channels (C), depth to tokens (T). White dots show data flowing from input to output.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const cv=document.getElementById('c'),R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+Promise.race([document.fonts.load('600 44px "JetBrains Mono"'),new Promise(r=>setTimeout(r,1500))]).then(()=>{
+const S=new THREE.Scene();S.background=new THREE.Color(0x070b13);S.fog=new THREE.Fog(0x070b13,60,170);
+const cam=new THREE.PerspectiveCamera(45,1,.1,400);
+const gr=new THREE.GridHelper(90,90,0x17314a,0x0e1c2c);gr.position.y=-1.2;S.add(gr);
+const K={emb:0x4cc9f0,ln:0x7f90a8,att:0xf5a524,ffn:0xa78bfa,out:0xff6b81,in:0xe3ecf7};
+const hex=c=>'#'+c.toString(16).padStart(6,'0');
+const items=[];let sel=null;
+function lbl(t,x,y,z,s,col,a){const c=document.createElement('canvas');c.width=1024;c.height=64;const g=c.getContext('2d');g.font='600 44px "JetBrains Mono",monospace';g.fillStyle=col;g.textBaseline='middle';g.textAlign=a=='l'?'left':a=='r'?'right':'center';g.fillText(t,a=='l'?6:a=='r'?1018:512,34);const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false}));sp.scale.set(10*s,.625*s,1);sp.position.set(x+(a=='l'?5*s:a=='r'?-5*s:0),y,z);sp.renderOrder=5;S.add(sp);}
+const ann=(x,y,n,sh,col)=>{lbl(n,x,y+.2,0,.7,col,'l');lbl(sh,x,y-.28,0,.5,'#7f90a8','l');};
+const grp=(y,t,sub,col)=>{lbl(t,-6.3,y+.22,0,.85,col,'r');lbl(sub,-6.3,y-.32,0,.5,'#7f90a8','r');};
+function box(w,h,d,x,y,z,col,info,op=.2,eo=.95){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:op,depthWrite:false}));m.position.set(x,y,z);m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:eo})));m.userData.op=op;if(info){Object.assign(m.userData,info);items.push(m);}S.add(m);return m;}
+const T=(c,y,col,info,op)=>box(c*.02,.14,1.28,0,y,0,col,info,op);
+const frame=(y0,y1,hw,col,eo,d=2.6)=>box(hw*2,y1-y0,d,0,(y0+y1)/2,0,col,null,.025,eo);
+function line(pts,col=0x34475f){S.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),new THREE.LineBasicMaterial({color:col})));}
+const vl=(y0,y1)=>line([[0,y0,0],[0,y1,0]]);
+function plus(y,info){const s=new THREE.Mesh(new THREE.SphereGeometry(.24,16,12),new THREE.MeshBasicMaterial({color:0xe3ecf7}));s.position.set(0,y,0);s.userData=info;items.push(s);S.add(s);}
+const G={in:'1 · Input',emb:'2 · Embedding stage',out:'4 · Output stage'};
+const ga=k=>'3 · Transformer Block '+k+' › Multi-Head Self-Attention';
+const gf=k=>'3 · Transformer Block '+k+' › Feed-Forward (MLP)';
+const nav=[];
+/* 1 INPUT */
+T(50,0,K.in,{t:'Input tokens (idx)',g:G.in,s:'(16, 32)  int64',d:'A batch of 16 independent sequences, each 32 characters long (block_size). Every value is a character index 0..64 because Tiny Shakespeare has 65 unique characters. The targets y are the same text shifted by one position. Params: 0.'});
+grp(0,'INPUT','token indices',hex(K.in));ann(4.4,0,'idx','(16, 32)  B x T  int64','#e3ecf7');nav.push(['Input','',0,20]);
+/* 2 EMBEDDING */
+frame(.9,5.9,3.9,K.emb,.4,2);grp(3.4,'EMBEDDING','2 tables + sum · 6,208',hex(K.emb));
+box(1.28,.14,1.3,-2.4,3,0,K.emb,{t:'wte · Token embedding table',g:G.emb,s:'nn.Embedding(65, 64)',d:'Row i is the learned 64-dim vector for character i. wte(idx) gives tok_emb with shape (16, 32, 64). Params: 65 x 64 = 4,160.'});
+box(1.28,.14,1.28,2.4,3,0,K.emb,{t:'wpe · Position embedding table',g:G.emb,s:'nn.Embedding(32, 64)',d:'Row t is the learned vector for position t (0..31), looked up with arange(T) and broadcast over the batch so the model knows token order. Params: 32 x 64 = 2,048.'});
+lbl('wte Token Embedding',-2.4,2.35,0,.55,hex(K.emb));lbl('(65, 64) · 4,160',-2.4,2,0,.42,'#7f90a8');
+lbl('wpe Position Embedding',2.4,2.35,0,.55,hex(K.emb));lbl('(32, 64) · 2,048',2.4,2,0,.42,'#7f90a8');
+line([[0,.1,0],[0,1.2,0],[-2.4,1.2,0],[-2.4,2.9,0]]);line([[0,1.2,0],[2.4,1.2,0],[2.4,2.9,0]]);
+line([[-2.4,3.1,0],[-2.4,4.3,0],[0,4.3,0],[0,5.2,0]]);line([[2.4,3.1,0],[2.4,4.3,0],[0,4.3,0]]);
+T(64,5.3,K.emb,{t:'x = tok_emb + pos_emb',g:G.emb,s:'(16, 32, 64)  float32',d:'Element-wise sum, with (32, 64) position vectors broadcast over the batch. Each token now carries its identity and its position. This is the start of the residual stream. Params: 0.'});
+ann(4.4,5.3,'x = tok_emb + pos_emb','(16, 32, 64) residual stream',hex(K.emb));nav.push(['Embeddings','6,208',3.3,22]);
+/* 3 BLOCKS */
+const mask=new THREE.Shape([new THREE.Vector2(0,0),new THREE.Vector2(1.28,0),new THREE.Vector2(0,1.28)]);
+const X=6.1;
+function block(b,k){
+ line([[0,b-1.5,0],[0,b+.43,0]]);
+ frame(b-.5,b+9.7,5.8,K.emb,.3,3);frame(b,b+5.3,5.2,K.att,.45);frame(b+5.3,b+9.6,5.2,K.ffn,.45);
+ grp(b+9.3,'BLOCK '+k+' / 4','49,792 params',hex(K.emb));grp(b+2.65,'SELF-ATTENTION','multi-head · 16,448',hex(K.att));grp(b+7.45,'FEED-FORWARD','MLP · 33,088',hex(K.ffn));
+ T(64,b+.5,K.ln,{t:'ln1 · LayerNorm',g:ga(k),s:'(16, 32, 64)',d:'Normalizes each token over its 64 channels to zero mean and unit variance, then applies a learned gain and bias (64 + 64 = 128 params). Pre-norm design: applied before attention, so the residual path stays clean.'});
+ ann(X,b+.5,'ln1 · LayerNorm','(16,32,64) · 128 params',hex(K.ln));
+ for(let h=0;h<4;h++){const gx=(h-1.5)*2.2,g=ga(k)+' › Head '+(h+1);
+  [['Query (q)',-.45,.6,'q = query(x). Each token asks what it is looking for.'],['Key (k)',0,.35,'k = key(x). Each token advertises what it contains. Scores are q @ k^T.'],['Value (v)',.45,1,'v = value(x). The content that actually gets mixed into the output.']].forEach(([n,o,a,t])=>box(.32,.14,1.28,gx+o,b+1.8,0,K.att,{t:n+' projection, head '+(h+1),g,s:'Linear(64, 16, bias=False)  ->  (16, 32, 16)',d:t+' Weight 64 x 16 = 1,024 params. One head has Q+K+V = 3,072; four heads = 12,288.'},.1+a*.3));
+  lbl('H'+(h+1),gx,b+1.2,0,.5,hex(K.att));lbl('Q    K    V',gx,b+2.2,0,.35,'#c8902a');
+  const m=new THREE.Mesh(new THREE.ShapeGeometry(mask),new THREE.MeshBasicMaterial({color:K.att,side:THREE.DoubleSide,transparent:true,opacity:.45}));m.rotation.x=-Math.PI/2;m.position.set(gx-.64,b+2.85,.64);m.userData={t:'Causal mask + softmax, head '+(h+1),g,s:'wei = softmax(mask(q @ k^T * C^-0.5))  ->  (16, 32, 32)',d:'Scores for every token pair (T x T). The registered buffer tril (32 x 32 lower triangle, 0 params) sets the upper triangle to -inf, so softmax gives future tokens exactly zero weight. Each row sums to 1. Dropout(p=0.0) follows.',op:.45};items.push(m);S.add(m);m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:K.att})));
+  box(.32,.14,1.28,gx,b+3.5,0,K.att,{t:'Weighted sum wei @ v, head '+(h+1),g,s:'out = wei @ v  ->  (16, 32, 16)',d:'Each token takes a weighted average of the value vectors of itself and all earlier tokens. The four heads run in parallel with separate weights.'},.3);
+  const cl=0x6b5320;line([[0,b+.6,0],[0,b+1,0],[gx,b+1,0],[gx,b+1.7,0]],cl);line([[gx,b+1.9,0],[gx,b+2.75,0]],cl);line([[gx,b+2.95,0],[gx,b+3.4,0]],cl);line([[gx,b+3.6,0],[gx,b+3.85,0],[0,b+3.85,0],[0,b+4.12,0]],cl);
+ }
+ ann(X,b+1.8,'Q / K / V projections','4 heads x 3 x Linear(64 -> 16)',hex(K.att));
+ ann(X,b+2.85,'Causal mask + softmax','wei (16,32,32) · tril buffer, 0 params',hex(K.att));
+ ann(X,b+3.5,'Weighted sum  wei @ V','(16,32,16) per head',hex(K.att));
+ T(64,b+4.2,K.att,{t:'Concat heads + proj',g:ga(k),s:'cat(4 x 16) -> Linear(64, 64)  ->  (16, 32, 64)',d:'Concatenates the 4 head outputs (4 x 16 = 64), then a linear layer mixes information across heads. Dropout(p=0.0) follows. Params: 64 x 64 + 64 = 4,160.'},.3);
+ ann(X,b+4.2,'Concat + proj','Linear(64 -> 64) · 4,160 params',hex(K.att));
+ const rail=[[0,b-.5,0],[-4.6,b-.5,0],[-4.6,b+4.9,0],[0,b+4.9,0]];line(rail,0xe3ecf7);lbl('skip #1',-4.75,b+2.6,0,.45,'#e3ecf7','r');
+ plus(b+4.9,{t:'Residual add #1',g:ga(k),s:'x = x + sa(ln1(x))',d:'The attention output is added back to its own input. The skip connection lets gradients flow straight through a deep stack and lets each block make small edits to the stream.'});
+ ann(X,b+4.9,'Residual add #1','x + sa(ln1(x))','#e3ecf7');
+ vl(b+4.27,b+4.66);vl(b+5.14,b+5.63);
+ T(64,b+5.7,K.ln,{t:'ln2 · LayerNorm',g:gf(k),s:'(16, 32, 64)',d:'Second normalization, applied before the MLP. 64 gain + 64 bias = 128 params.'});ann(X,b+5.7,'ln2 · LayerNorm','(16,32,64) · 128 params',hex(K.ln));
+ T(256,b+6.6,K.ffn,{t:'fc1 · Linear(64 -> 256)',g:gf(k),s:'(16, 32, 64) -> (16, 32, 256)',d:'Expands every token 4x to give the MLP capacity. Params: 64 x 256 + 256 = 16,640.'});ann(X,b+6.6,'fc1 · Linear(64 -> 256)','(16,32,256) · 16,640 params',hex(K.ffn));
+ T(256,b+7.5,0xc9b8ff,{t:'ReLU activation',g:gf(k),s:'(16, 32, 256)',d:'max(0, x). The non-linearity; without it fc1 and fc2 would collapse into a single linear map. 0 params.'},.35);ann(X,b+7.5,'ReLU','non-linearity · 0 params','#c9b8ff');
+ T(64,b+8.4,K.ffn,{t:'fc2 · Linear(256 -> 64)',g:gf(k),s:'(16, 32, 256) -> (16, 32, 64)',d:'Projects back to 64 channels, followed by Dropout(p=0.0). Params: 256 x 64 + 64 = 16,448.'});ann(X,b+8.4,'fc2 · Linear(256 -> 64)','(16,32,64) · 16,448 params',hex(K.ffn));
+ vl(b+5.77,b+6.53);vl(b+6.67,b+7.43);vl(b+7.57,b+8.33);vl(b+8.47,b+8.96);
+ line([[0,b+4.9,0],[-4.6,b+4.9,0],[-4.6,b+9.2,0],[0,b+9.2,0]],0xe3ecf7);lbl('skip #2',-4.75,b+7.2,0,.45,'#e3ecf7','r');
+ plus(b+9.2,{t:'Residual add #2',g:gf(k),s:'x = x + ffwd(ln2(x))',d:'The MLP output is added back to the stream. The result goes to the next block (or to ln_f after block 4).'});ann(X,b+9.2,'Residual add #2','x + ffwd(ln2(x))','#e3ecf7');
+ line([[0,b+9.44,0],[0,b+10.2,0]]);
+ nav.push(['Block '+k,'49,792',b+4.6,26]);
+ if(k==1){nav.push(['  Self-attention','16,448',b+2.6,15]);nav.push(['  Feed-forward','33,088',b+7.4,15]);}
+}
+let b=6.8;for(let k=1;k<=4;k++){block(b,k);b+=10.6;}
+/* 4 OUTPUT */
+const Y0=b-.2;frame(Y0-.7,Y0+6.6,3.9,K.out,.4,2);grp(Y0+2.9,'OUTPUT','ln_f + lm_head · 4,353',hex(K.out));
+T(64,Y0,K.ln,{t:'ln_f · Final LayerNorm',g:G.out,s:'(16, 32, 64)',d:'Last normalization before the output head. 128 params.'});ann(4.4,Y0,'ln_f · Final LayerNorm','(16,32,64) · 128 params',hex(K.ln));
+T(65,Y0+1.3,K.out,{t:'lm_head · Linear(64 -> 65)',g:G.out,s:'(16, 32, 64) -> (16, 32, 65)',d:'Maps each 64-dim token state to 65 raw scores (logits), one per character. Params: 64 x 65 + 65 = 4,225.'});ann(4.4,Y0+1.3,'lm_head · Linear(64 -> 65)','logits (16,32,65) · 4,225 params',hex(K.out));
+vl(Y0+.07,Y0+1.23);
+for(let i=0;i<65;i++){const h=.2+Math.abs(Math.sin(i*1.7)*Math.cos(i*.4))*1.4+(i==43?1.2:0);box(.016,h,.016,(i-32)*.02,Y0+2.9+h/2,0,i==43?0xffffff:K.out,{t:'Softmax probabilities',g:G.out,s:'(B*T, 65)  ->  multinomial sample',d:'Logits become a probability distribution over the 65 characters. torch.multinomial samples one character, which is appended to idx. Text is generated one character at a time (generate() crops context to the last 32 tokens).'},1,1);}
+ann(4.4,Y0+3.6,'Softmax · probabilities','65 bars, white = sampled char',hex(K.out));
+lbl('next character  ->  appended to idx',0,Y0+6,0,.6,'#ff6b81');nav.push(['Output head','4,353',Y0+2.5,22]);
+const TOP=Y0+6.5;
+const P=[];for(let i=0;i<9;i++){const s=new THREE.Mesh(new THREE.SphereGeometry(.14,10,8),new THREE.MeshBasicMaterial({color:0xffffff}));S.add(s);P.push(s);}
+/* camera */
+let th=.7,ph=1.25,dist=34,tg=new THREE.Vector3(0,12,0),tgT=tg.clone(),dT=34;
+const nb=document.getElementById('nav');nav.forEach(([n,p,y,dd])=>{const e=document.createElement('button');e.innerHTML='<pre style="margin:0;font:inherit;white-space:pre">'+n+'</pre><span>'+p+'</span>';e.onclick=()=>{tgT.set(0,y,0);dT=dd;};nb.appendChild(e);});
+let drag=0,mv=0,px,py;
+cv.addEventListener('pointerdown',e=>{drag=1;mv=0;px=e.clientX;py=e.clientY;cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-px,dy=e.clientY-py;mv+=Math.abs(dx)+Math.abs(dy);th-=dx*.007;ph=Math.min(2.8,Math.max(.3,ph-dy*.007));px=e.clientX;py=e.clientY;});
+cv.addEventListener('pointerup',e=>{drag=0;if(mv<5)pick(e);});
+cv.addEventListener('wheel',e=>{e.preventDefault();dT=Math.min(100,Math.max(5,dT*(1+e.deltaY*.001)));},{passive:false});
+const rc=new THREE.Raycaster(),mo=new THREE.Vector2(),inf=document.getElementById('info');
+function pick(e){mo.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);rc.setFromCamera(mo,cam);const h=rc.intersectObjects(items)[0];if(!h)return;const o=h.object,d=o.userData;
+ if(sel)sel.material.opacity=sel.userData.op;sel=o;o.material.opacity=Math.min(.8,d.op+.4);
+ inf.innerHTML='<h2></h2><div class="gp m"></div><div class="sh m"></div><p></p>';[d.t,'Group: '+d.g,d.s,d.d].forEach((v,i)=>inf.children[i].textContent=v);}
+function rs(){R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
+addEventListener('resize',rs);rs();
+const t0=performance.now();
+(function loop(){const t=(performance.now()-t0)/1000;
+ tg.lerp(tgT,.06);dist+=(dT-dist)*.06;
+ cam.position.set(tg.x+dist*Math.sin(ph)*Math.sin(th),tg.y+dist*Math.cos(ph),tg.z+dist*Math.sin(ph)*Math.cos(th));cam.lookAt(tg);
+ P.forEach((s,i)=>s.position.set(0,(t*2.5+i*TOP/9)%TOP,0));
+ R.render(S,cam);requestAnimationFrame(loop);})();
+});
+</script>
+</body>
+</html>
