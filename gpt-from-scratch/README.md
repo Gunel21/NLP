@@ -9,7 +9,7 @@ This project was built to understand how GPT models work internally, from tokeni
 
 Explore the model architecture, tensor shapes, attention heads, and data flow through an interactive 3D visualization.
 
-[Explore 3D Architecture](https://USERNAME.github.io/gpt-from-scratch/)
+[Explore 3D Architecture](https://gunel21.github.io/NLP/gpt-from-scratch/index.html)
 
 ## Model Configuration
 
